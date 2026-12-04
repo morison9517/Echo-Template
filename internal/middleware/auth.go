@@ -1,8 +1,8 @@
 // =============================================================================
 // auth.go = 「今アクセスしているのは誰か」を毎回調べる仕掛け
 //
-//	ブラウザのメモには「あなたは3番の人」としか書かれていない。
-//	その番号から実際のユーザー情報をDBから取ってくるのがここ。
+//	ブラウザのメモには番号札(loginsession.go)しか書かれていない。
+//	その札から実際のユーザー情報をDBから取ってくるのがここ。
 //
 // =============================================================================
 package middleware
@@ -13,7 +13,6 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"case_echo/internal/database"
 	"case_echo/internal/models"
 )
 
@@ -28,21 +27,21 @@ const keyCurrentUser = "currentUser"
 func LoadUser() echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {
-			id := UserID(c)
-			if id == 0 {
+			token := loginToken(c)
+			if token == "" {
 				// メモが無い = 未ログイン。そのまま次へ。
 				return next(c)
 			}
 
-			var user models.User
-			if err := database.DB.First(&user, id).Error; err != nil {
-				// 番号は書いてあるのにDBに居ない(退会した等)。
+			user := findLoginUser(token)
+			if user == nil {
+				// 札は書いてあるのに控えが無い(ログアウト済み・期限切れ・退会した等)。
 				// 古いメモを持たせたままだと毎回DBを探しに行くので捨てる。
-				_ = Logout(c)
+				_ = clearSession(c)
 				return next(c)
 			}
 
-			c.Set(keyCurrentUser, &user)
+			c.Set(keyCurrentUser, user)
 			return next(c)
 		}
 	}

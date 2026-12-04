@@ -21,7 +21,7 @@
 #   1.26 とだけ書くと、PCに残っている古い 1.26.x が使われ続け、新しめのライブラリが
 #   「Goが古い」と言ってビルドに失敗する(人によって通ったり通らなかったりする)。
 #   上げるときは go.mod の「go 1.26.x」より新しい番号にすること。
-FROM golang:1.27.3-bookworm AS base
+FROM golang:1.27.4-bookworm AS base
 
 WORKDIR /app
 
@@ -90,6 +90,17 @@ COPY --from=build /out/server /app/server
 
 # HTMLとCSSは実行ファイルの外にあるので、別途コピーする。
 COPY web ./web
+
+# ▼ ★アプリは管理者(root)ではなく、専用の利用者 app で動かす
+#   root のままだと、万一アプリの穴を突かれたときに箱の中を何でも書き換えられる。
+#   app にしておけば、書き込めるのは media(利用者が上げたファイル) だけになる。
+#   ★以前の版で本番を動かしていた場合は、保管庫の持ち主が root のままなので
+#     1回だけ直す(docs/DEPLOY.md の「3. コードを直したとき」)。
+#   10001 は「PCの利用者と番号がぶつからない」ための番号。
+RUN adduser -D -H -u 10001 app \
+    && mkdir -p /app/media \
+    && chown app:app /app/media
+USER app
 
 EXPOSE 1323
 

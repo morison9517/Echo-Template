@@ -28,6 +28,23 @@ gzip_types
 
 gzip_vary on;
 
+# --- セキュリティ用のヘッダー(すべての返事に付ける) ---
+# X-Frame-Options        … 他のサイトがこのサイトを iframe で埋め込めないようにする(クリックジャッキング対策)
+# X-Content-Type-Options … ブラウザに中身の種類を推測させない(画像のふりをしたスクリプトを動かさない)
+# Referrer-Policy        … 他のサイトへ移るとき、URL のパスやクエリ文字列を渡さない
+add_header X-Frame-Options "SAMEORIGIN" always;
+add_header X-Content-Type-Options "nosniff" always;
+add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+# Content-Security-Policy … 読み込んでよい場所を「このサイトだけ」に絞る。
+#   万一ページにスクリプトを埋め込まれても、ブラウザが動かさない(XSS の被害を止める最後の壁)。
+#   ★HTML に <script>…</script> や style="…"、onclick="…" を直接書くと、本番では動かない。
+#     JS は web/static/js/ のファイルに、見た目は web/static/css/ の CSS に書く。
+#     開発中(Nginx が居ない)は効かないので、本番で初めて気づく。ブラウザの開発者ツールの
+#     Console に「Content Security Policy」と出ていたら、これが止めている。
+#   ★外部のサービス(Google Fonts・地図・解析など)を使うときは、その住所を足す。例:
+#     style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com;
+add_header Content-Security-Policy "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'" always;
+
 # --- CSS / JS / 画像(自分たちが用意したファイル) ---
 location /static/ {
     alias /var/www/static/;
@@ -39,6 +56,12 @@ location /static/ {
 # ★こちらは箱の外の保管庫にあるので、箱を作り直しても消えない。
 location /media/ {
     alias /var/www/media/;
+    # ★利用者が上げた HTML や SVG を直接開かれても、中のスクリプトを動かさない(sandbox)。
+    #   location の中で add_header を書くと上の3つが引き継がれないので、ここにも並べている。
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Content-Security-Policy "sandbox" always;
     expires 30d;
     access_log off;
 }

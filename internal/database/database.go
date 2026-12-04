@@ -81,6 +81,10 @@ func Migrate() error {
 		// ログインの失敗回数を数えておく表。
 		// ★アプリの中の変数ではなくDBに置く理由は models/loginattempt.go に。
 		&models.LoginAttempt{},
+
+		// ログイン中のブラウザの控え。
+		// ★ログアウト後に古いメモで入れなくする仕掛け(middleware/loginsession.go)。
+		&models.LoginSession{},
 	)
 }
 
@@ -94,6 +98,7 @@ func Reset() error {
 	//   "demo_todos" はデモ用。internal/demo/ を消したらこの行も消してよい。
 	if err := DB.Migrator().DropTable(
 		"demo_todos",
+		&models.LoginSession{},
 		&models.User{},
 		&models.LoginAttempt{},
 	); err != nil {

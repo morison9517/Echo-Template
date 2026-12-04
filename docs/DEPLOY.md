@@ -51,7 +51,6 @@ cp .env.example .env
 | 項目 | 本番で入れる値 |
 | --- | --- |
 | `SECRET_KEY` | **長いランダムな文字列**(下のコマンドで作る) |
-| `APP_ENV` | `production` |
 | `DB_PASSWORD` / `DB_ROOT_PASSWORD` | **開発用と違うパスワード** |
 
 割り印(SECRET_KEY)はこれで作れます。
@@ -60,10 +59,9 @@ cp .env.example .env
 python3 -c "import secrets; print(secrets.token_urlsafe(50))"
 ```
 
-> ★`APP_ENV=development` のまま本番に出すと、起動ログが冗長になり、
-> 内部の情報が出やすくなります。必ず `production` にしてください。
+> ★`APP_ENV` は書き換えなくて大丈夫です。本番用の設定(`compose.prod.yml`)が `production` に固定しています。
 >
-> ★`APP_ENV=production` で `SECRET_KEY` が見本のままだと、アプリは**起動を拒否します。**
+> ★`SECRET_KEY` が見本のままだと、アプリは**起動を拒否します。**
 > 見本の値はGitHubで誰でも読めるので、そのまま動かすとログイン状態を偽造されるためです。
 
 ---
@@ -126,6 +124,16 @@ docker compose -f compose.prod.yml up -d --build
 > 本番でどうしても変える必要が出たら、DBeaverで直接ALTERするか、
 > 一度データを捨てて作り直すことになります。
 > **本番に出す前にモデルを固めておくのが安全です。**
+
+> ★**以前の版で本番を動かしていた場合だけ**、上の2行の前に1回だけ次を打ってください。
+> アプリを管理者(root)ではない専用の利用者(番号 10001)で動かすように変えたため、
+> 以前の版が作った保管庫の持ち主を合わせる必要があります。
+>
+> ```bash
+> docker compose -f compose.prod.yml run --rm --no-deps --user root web chown -R 10001:10001 /app/media
+> ```
+>
+> 打ち忘れると利用者のファイルを保存するときに `Permission denied` で失敗します。新しく公開する場合は要りません。
 
 ---
 
@@ -469,13 +477,15 @@ docker compose -f compose.prod.yml run --rm --entrypoint openssl certbot   x509 
 `SECRET_KEY` を見本のままにしている場合も、アプリは起動を拒否します。
 ログに `[起動失敗]` で始まる行が出ているので確認してください。
 
+ログに `Permission denied` が出ている場合は、以前の版が作った保管庫の持ち主が合っていません。
+「3. コードを直したとき」の `chown` の1行を打ってから、もう一度起動してください。
+
 ---
 
 ## 8. 本番に出す前のチェックリスト
 
 デプロイの練習のときに、この順で確認してください。
 
-- [ ] `.env` の `APP_ENV` が `production`
 - [ ] `.env` の `SECRET_KEY` を見本から変えた(★変えないと起動しません)
 - [ ] `.env` の `DB_PASSWORD` を開発用から変えた
 - [ ] `/auth/login` が開ける

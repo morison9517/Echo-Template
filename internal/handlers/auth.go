@@ -128,7 +128,14 @@ func registerSubmit(c *echo.Context) error {
 		return c.Redirect(http.StatusFound, "/auth/register")
 	}
 
-	_ = middleware.Login(c, user.ID)
+	if err := middleware.Login(c, user.ID); err != nil {
+		// ★控えを作れていないのに「ログインしました」と出すと、次のページで
+		//   未ログインに戻って原因が分からなくなる。ここで止めて伝える。
+		log.Printf("[auth] ログインの控えを作れませんでした: %v", err)
+		middleware.Flash(c, "error", "登録できました。お手数ですが、ログインし直してください。")
+		return c.Redirect(http.StatusFound, "/auth/login")
+	}
+
 	middleware.Flash(c, "success", "ようこそ、"+user.Username+" さん!")
 	return c.Redirect(http.StatusFound, "/")
 }
@@ -230,7 +237,14 @@ func loginSubmit(c *echo.Context) error {
 	//   次に1回打ち間違えただけで締め出されます。
 	clearLoginFailures(ip)
 
-	_ = middleware.Login(c, user.ID)
+	if err := middleware.Login(c, user.ID); err != nil {
+		// ★控えを作れていないのに「ログインしました」と出すと、次のページで
+		//   未ログインに戻って原因が分からなくなる。ここで止めて伝える。
+		log.Printf("[auth] ログインの控えを作れませんでした: %v", err)
+		middleware.Flash(c, "error", "ログインに失敗しました。もう一度お試しください。")
+		return c.Redirect(http.StatusFound, "/auth/login")
+	}
+
 	middleware.Flash(c, "success", "ログインしました。")
 
 	return c.Redirect(http.StatusFound, safeRedirect(c.FormValue("next")))

@@ -87,6 +87,11 @@ services:
     environment:
       DB_HOST: db
 
+      # ★本番用の設定はここで固定する(.env より優先される)。
+      #   .env を開発用からコピーしたままでも、デモページや開発用の動きにならない。
+      #   SECRET_KEY が見本のままなら起動を拒否する仕組みも、これで必ず働く。
+      APP_ENV: production
+
       # ★Nginxのヘッダーを信用する範囲(Dockerの内部ネットワーク)。
       #   これが無いと Echo は X-Forwarded-For を無視し、
       #   アクセス元を全部Nginxとして記録する。

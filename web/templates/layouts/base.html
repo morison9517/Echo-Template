@@ -79,6 +79,9 @@
       </div>
     </footer>
 
+    {{/* ★<script>…</script> や style="…"、onclick="…" をHTMLに直接書くと、本番では動かない
+           (Nginx の Content-Security-Policy が止める。理由は docker/nginx/app.inc)。
+           JSは static/js/ のファイルに、見た目は CSS に書いて、ここのように読み込む。 */}}
     <script src="{{ static "js/main.js" }}"></script>
 
     {{ block "scripts" . }}{{ end }}

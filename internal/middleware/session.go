@@ -26,6 +26,8 @@
 //	★メモの中身は SECRET_KEY で署名されている。
 //	  中身を書き換えると署名が合わなくなるので、
 //	  「自分は1番(管理者)です」と偽装できない。
+//	★ただし丸ごと写すことはできる。ログアウト後に写しで入られないよう、
+//	  メモには番号ではなく「番号札」を書いている(loginsession.go)。
 //
 // =============================================================================
 package middleware
@@ -40,9 +42,9 @@ import (
 )
 
 const (
-	sessionName = "hackapp_session" // ブラウザに保存されるメモの名前
-	keyUserID   = "user_id"         // メモの中の「誰か」の欄
-	keySession  = "session"         // 1回のやり取りの間、メモを持ち歩くときの名前
+	sessionName   = "hackapp_session" // ブラウザに保存されるメモの名前
+	keyLoginToken = "login_token"     // メモの中の「番号札」の欄(loginsession.go)
+	keySession    = "session"         // 1回のやり取りの間、メモを持ち歩くときの名前
 )
 
 // FlashMessage = 次の画面に一度だけ出すメッセージ。
@@ -70,7 +72,7 @@ func Session(secretKey string, secure bool) echo.MiddlewareFunc {
 
 	store.Options = &sessions.Options{
 		Path:   "/",
-		MaxAge: 60 * 60 * 24 * 7, // 7日間。過ぎたら自動でログアウト
+		MaxAge: int(loginLifetime.Seconds()), // 7日間。過ぎたら自動でログアウト
 
 		// JavaScriptからメモを読めなくする。
 		// 万一ページに悪意のあるスクリプトを埋め込まれても、盗まれない。
@@ -146,19 +148,19 @@ func save(c *echo.Context, s *sessions.Session) error {
 	return s.Save(c.Request(), c.Response())
 }
 
-// Login = 「あなたは○番の人」とメモに書き込む。
-func Login(c *echo.Context, userID uint) error {
+// saveLoginToken = メモに番号札を書き込む。ログインの手順は loginsession.go の Login。
+func saveLoginToken(c *echo.Context, token string) error {
 	s := current(c)
 	if s == nil {
 		return nil
 	}
 
-	s.Values[keyUserID] = userID
+	s.Values[keyLoginToken] = token
 	return save(c, s)
 }
 
-// Logout = メモを丸ごと捨てる。
-func Logout(c *echo.Context) error {
+// clearSession = メモを丸ごと捨てる。
+func clearSession(c *echo.Context) error {
 	s := current(c)
 	if s == nil {
 		return nil
@@ -170,19 +172,17 @@ func Logout(c *echo.Context) error {
 	return save(c, s)
 }
 
-// UserID = メモに書かれている番号を読む。ログインしていなければ 0。
-func UserID(c *echo.Context) uint {
+// loginToken = メモに書かれている番号札を読む。ログインしていなければ ""。
+func loginToken(c *echo.Context) string {
 	s := current(c)
 	if s == nil {
-		return 0
+		return ""
 	}
 
-	// ★.(uint) は「中身が uint 型なら取り出す」という書き方。
+	// ★.(string) は「中身が文字なら取り出す」という書き方。
 	//   メモには何でも入れられる形で保存されているので、取り出すときに型を指定する。
-	if id, ok := s.Values[keyUserID].(uint); ok {
-		return id
-	}
-	return 0
+	token, _ := s.Values[keyLoginToken].(string)
+	return token
 }
 
 // -----------------------------------------------------------------------------

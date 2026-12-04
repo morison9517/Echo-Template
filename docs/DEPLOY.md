@@ -37,7 +37,7 @@ docker compose version
 
 ```bash
 git clone <リポジトリのURL>
-cd case_echo
+cd <リポジトリ名>    # clone でできたフォルダ。リポジトリと同じ名前(例:Echo-Template)
 ```
 
 ### ③ 金庫(`.env`)を作る

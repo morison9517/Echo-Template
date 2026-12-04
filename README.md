@@ -6,7 +6,7 @@ Echo(Go)でWebアプリを作るための開発テンプレート。
 ログイン・エラーページ・本番用の構成まで入っているので、**作りたいものの中身から書きはじめられます。**
 コードには「なぜそう書くか」の説明を付けてあり、Goが初めての人でも読み進められます。
 
-> リポジトリ名は `case_echo`、画面上の表示名は `Echo Template Demo` です。
+> リポジトリ名は `Echo-Template`、画面上の表示名は `Echo Template Demo` です。
 > プロダクト名が決まったら、表示名は `internal/view/page.go` の
 > `siteName` の1か所を直してください(全ページのタイトルとヘッダーに反映されます)。
 
@@ -110,7 +110,7 @@ if !hasRoute(e, http.MethodGet, "/") {
 「アプリ = 1軒のお店」だと思って読んでください。
 
 ```
-case_echo/
+Echo-Template/
 ├── cmd/server/main.go      お店の開店作業(起動の入口)
 │
 ├── internal/               お店の裏側(★他のプロジェクトからは入れない場所)

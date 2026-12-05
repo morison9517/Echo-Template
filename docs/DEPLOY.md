@@ -152,10 +152,25 @@ docker compose -f compose.prod.yml up -d --build
 
 **サーバー1台なら Let's Encrypt です。以下はその手順です。**
 
-> ロードバランサーを使う場合、アプリ側は何も変えません。
-> HTTPSはAWS側で終わらせて、サーバーにはHTTPで届きます。
-> `prod.conf`(HTTP版)のままで正しく動きます。
-> `X-Forwarded-Proto` が「元はHTTPSだった」と Echo に伝えているからです。
+> **ロードバランサー(AWS の ALB など)を使う場合**
+>
+> HTTPSはAWS側で終わらせて、サーバーにはHTTPで届きます。`prod.conf`(HTTP版)を使いますが、
+> **そのままでは正しく動きません。** Nginx から見た相手がすべてロードバランサーになり、
+> 元がHTTPSだったことも伝わらないためです。放っておくと全員が同じIPに見えるので、誰か1人がログインを5回間違えるだけで全員がログインできなくなります。
+>
+> `docker/nginx/app.inc` の `location / {` の中を、次のように書き換えます。
+>
+> ```nginx
+> # ① 足す:ロードバランサーが書いた「本当の相手」を信じる。10.0.0.0/16 は自分の VPC の範囲に置き換える
+> set_real_ip_from 10.0.0.0/16;
+> real_ip_header   X-Forwarded-For;
+>
+> # ② 書き換える:「元はHTTPSだった」をロードバランサーから受け継ぐ($scheme から置き換え)
+> proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+> ```
+>
+> ★サーバーのセキュリティグループは、ロードバランサーからの通信だけを通すようにします。
+> 直接つながる状態だと、②の値を誰でも偽れます。
 
 ### 先に確かめること(★ここを飛ばすと必ず失敗します)
 

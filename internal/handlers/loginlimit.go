@@ -9,8 +9,21 @@
 //
 // ▼ 決めごと(下の定数で変えられる)
 //
-//	5回続けて失敗すると、そのアクセス元は15分間ログインできない。
-//	1回でも成功すれば帳消し。最後の失敗から15分経つと記録も消える。
+//	15分のうちに5回失敗すると、そのアクセス元は15分間ログインできない。
+//	最後の失敗から15分経つと記録も消える。
+//
+// ▼ ★成功しても失敗の回数は消さない
+//
+//	消すと、攻撃者は自分で作ったアカウントを用意し、
+//	「他人のパスワードを4回試す → 自分のアカウントで1回成功」を繰り返すだけで、
+//	締め出されずに何回でも試せてしまう。
+//
+// ▼ ★照合の前に1回分を先に数える(startLoginAttempt)
+//
+//	パスワードの照合には少し時間がかかる。照合の後で数えると、
+//	同時にまとめて送られた分は全部「まだ0回」と判定されて通ってしまう。
+//	Go は届いた分を同時にさばくので、まとめて送れば何百回でも試せる。
+//	先に数えておき、成功したらその1回分だけ返す(cancelLoginAttempt)。
 //
 // ▼ 記録の置き場所は models/loginattempt.go(DBの表)
 //
@@ -27,6 +40,9 @@ package handlers
 import (
 	"log"
 	"time"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"case_echo/internal/database"
 	"case_echo/internal/models"
@@ -73,42 +89,114 @@ func loginLockRemaining(ip string) time.Duration {
 	return remaining
 }
 
-// recordLoginFailure = 失敗を1回数える。5回目で締め出す。
+// startLoginAttempt = 照合の前に1回分を数える。
+// 締め出し中なら残り時間を返す(0 より大きければ照合してはいけない)。
+func startLoginAttempt(ip string) time.Duration {
+	if remaining := loginLockRemaining(ip); remaining > 0 {
+		return remaining
+	}
+
+	if err := countLoginAttempt(ip); err != nil {
+		// ★数えられなくてもログインは続けさせる(DBの不調を障害にしない)。
+		log.Printf("[login] 試行回数を記録できませんでした: %v", err)
+		return 0
+	}
+
+	// ★同時にまとめて送られて上限を超えた分は、照合させずにここで締め出す。
+	if count := loginAttemptCount(ip); count > maxLoginAttempts {
+		return lockLogin(ip, count)
+	}
+
+	return 0
+}
+
+// recordLoginFailure = 照合に失敗したときに呼ぶ。回数は startLoginAttempt で数え済み。
+// 5回目で締め出す。
 func recordLoginFailure(ip string) {
 	sweepOldLoginAttempts()
 
-	var attempt models.LoginAttempt
-
-	if err := database.DB.Where("ip = ?", ip).First(&attempt).Error; err != nil {
-		attempt = models.LoginAttempt{IP: ip}
-	}
-
-	attempt.Count++
-	attempt.LastFailureAt = time.Now()
-
-	if attempt.Count >= maxLoginAttempts {
-		// ★Truncate で秒未満を切り捨てる。
-		//   DBの時刻の列は秒までしか持てず、秒未満は四捨五入される。
-		//   切り上がると残り時間が15分を超え、画面に「あと約16分」と出る。
-		until := time.Now().Add(loginLockDuration).Truncate(time.Second)
-		attempt.LockedUntil = &until
-
-		// ★締め出したことはログに残す。これが無いと「ログインできない」と
-		//   言われたときに、締め出したのか設定が壊れたのか切り分けられない。
-		log.Printf("[login] %s を %v 締め出しました(%d回失敗)",
-			ip, loginLockDuration, attempt.Count)
-	}
-
-	// Save = 番号があれば更新、無ければ追加。
-	if err := database.DB.Save(&attempt).Error; err != nil {
-		// ★数えられなくてもログインは続けさせる(DBの不調を障害にしない)。
-		log.Printf("[login] 失敗回数を記録できませんでした: %v", err)
+	if count := loginAttemptCount(ip); count >= maxLoginAttempts {
+		lockLogin(ip, count)
 	}
 }
 
-// clearLoginFailures = 失敗の記録を消す。ログイン成功時に呼ぶ。
-func clearLoginFailures(ip string) {
-	database.DB.Where("ip = ?", ip).Delete(&models.LoginAttempt{})
+// cancelLoginAttempt = ログイン成功時に呼ぶ。startLoginAttempt で数えた1回分だけを返す。
+//
+// ★記録ごと消してはいけない(理由はこのファイルの先頭)。
+func cancelLoginAttempt(ip string) {
+	database.DB.Model(&models.LoginAttempt{}).
+		Where("ip = ? AND count > 0", ip).
+		Update("count", gorm.Expr("count - 1"))
+}
+
+// countLoginAttempt = 回数を1増やす。記録が無ければ1回目として作る。
+//
+// ★「読んで、+1して、書く」をGoで書かない。Count++ と書くと、同時に来た2回が
+//
+//	両方「今は2回」と読み、両方が3と書いて1回分が消える。DBに足し算させる。
+//
+// ★「無ければ作る、あれば+1」を1つの命令(ON DUPLICATE KEY UPDATE)にしない。
+//
+//	MySQL は同じIPで同時に何十回も来ると、この命令どうしでデッドロックを起こして失敗する。
+//	失敗した分は数えられず、上限を超えて照合まで進んでしまう。
+//	「+1 → 無ければ作る → 作れなければ(先を越されたので)もう一度+1」の順なら起きない。
+func countLoginAttempt(ip string) error {
+	now := time.Now()
+
+	var err error
+	for range 3 {
+		result := database.DB.Model(&models.LoginAttempt{}).
+			Where("ip = ?", ip).
+			Updates(map[string]any{"count": gorm.Expr("count + 1"), "last_failure_at": now})
+		if err = result.Error; err == nil && result.RowsAffected > 0 {
+			return nil
+		}
+		if err != nil {
+			continue
+		}
+
+		// DoNothing = 同じIPの記録が先にできていたら、何もしない(エラーにしない)。
+		result = database.DB.Clauses(clause.OnConflict{DoNothing: true}).
+			Create(&models.LoginAttempt{IP: ip, Count: 1, LastFailureAt: now})
+		if err = result.Error; err == nil && result.RowsAffected > 0 {
+			return nil
+		}
+	}
+	return err
+}
+
+// lockLogin = 締め出す。もう締め出し中なら、その時刻は変えない。
+func lockLogin(ip string, count int) time.Duration {
+	// ★Truncate で秒未満を切り捨てる。
+	//   DBの時刻の列は秒までしか持てず、秒未満は四捨五入される。
+	//   切り上がると残り時間が15分を超え、画面に「あと約16分」と出る。
+	until := time.Now().Add(loginLockDuration).Truncate(time.Second)
+
+	result := database.DB.Model(&models.LoginAttempt{}).
+		Where("ip = ? AND locked_until IS NULL", ip).
+		Update("locked_until", until)
+
+	if result.RowsAffected > 0 {
+		// ★締め出したことはログに残す。これが無いと「ログインできない」と
+		//   言われたときに、締め出したのか設定が壊れたのか切り分けられない。
+		log.Printf("[login] %s を %v 締め出しました(%d回失敗)",
+			ip, loginLockDuration, count)
+	}
+
+	if remaining := loginLockRemaining(ip); remaining > 0 {
+		return remaining
+	}
+	return loginLockDuration
+}
+
+// loginAttemptCount = 今の回数。記録が無ければ 0。
+func loginAttemptCount(ip string) int {
+	var attempt models.LoginAttempt
+
+	if err := database.DB.Where("ip = ?", ip).First(&attempt).Error; err != nil {
+		return 0
+	}
+	return attempt.Count
 }
 
 // remainingLoginAttempts = あと何回間違えたら締め出されるか。画面表示用。
@@ -117,13 +205,7 @@ func clearLoginFailures(ip string) {
 //
 //	効果が無く、普通の利用者には「次で締め出される」と分かるほうが親切。
 func remainingLoginAttempts(ip string) int {
-	var attempt models.LoginAttempt
-
-	if err := database.DB.Where("ip = ?", ip).First(&attempt).Error; err != nil {
-		return maxLoginAttempts
-	}
-
-	remaining := maxLoginAttempts - attempt.Count
+	remaining := maxLoginAttempts - loginAttemptCount(ip)
 	if remaining < 0 {
 		return 0
 	}

@@ -174,9 +174,10 @@ func loginSubmit(c *echo.Context) error {
 	//
 	//   パスワードを見る前に止めるのが要点。照合の後ろに置くと、締め出し中でも
 	//   1回ずつ試させてしまい、時間をかければ当てられる状態のままになる。
+	//   startLoginAttempt は止めるかどうかの判断と同時に、この1回を数える。
 	ip := c.RealIP()
 
-	if remaining := loginLockRemaining(ip); remaining > 0 {
+	if remaining := startLoginAttempt(ip); remaining > 0 {
 		middleware.Flash(c, "error", fmt.Sprintf(
 			"ログインの失敗が続いたため、一時的に制限しています。あと約%d分お待ちください。",
 			minutesToWait(remaining)))
@@ -203,7 +204,7 @@ func loginSubmit(c *echo.Context) error {
 			log.Printf("[auth] ログイン時のDBエラー: %v", err)
 		}
 
-		// 失敗を1回数える。5回目でこのアクセス元は15分締め出される。
+		// 失敗を確定させる。5回目でこのアクセス元は15分締め出される。
 		recordLoginFailure(ip)
 
 		message := "ユーザー名またはパスワードが正しくありません。"
@@ -232,10 +233,9 @@ func loginSubmit(c *echo.Context) error {
 		}))
 	}
 
-	// ★成功したら失敗の記録を消す。
-	//   これが無いと、正しく入れた後も前の失敗が残り続け、
-	//   次に1回打ち間違えただけで締め出されます。
-	clearLoginFailures(ip)
+	// ★成功したら、startLoginAttempt で数えた今回の1回分だけを返す。
+	//   それまでの失敗は消さない(消すと総当たりの抜け道になる。理由は loginlimit.go)。
+	cancelLoginAttempt(ip)
 
 	if err := middleware.Login(c, user.ID); err != nil {
 		// ★控えを作れていないのに「ログインしました」と出すと、次のページで

@@ -27,10 +27,10 @@ type LoginAttempt struct {
 	// size:45 … IPv6 のいちばん長い形が45文字。足りないと保存に失敗する。
 	IP string `gorm:"size:45;uniqueIndex;not null" json:"ip"`
 
-	// 続けて失敗した回数。1回でも成功したら記録ごと消える。
+	// 失敗した回数(照合中の分も含む)。成功しても消えず、15分で記録ごと消える。
 	Count int `gorm:"not null;default:0" json:"count"`
 
-	// 古い記録を捨てる判断に使う。
+	// 最後に試した時刻。古い記録を捨てる判断に使う。
 	LastFailureAt time.Time `json:"last_failure_at"`
 
 	// ★*time.Time の * は「まだ無い状態を持てる」の意味。

@@ -1,0 +1,75 @@
+# =============================================================================
+# test.yml = GitHub に上げるたびに、テストを自動で動かす設定(CI)
+#
+#   push やプルリクエストのたびに、GitHub の機械が手元と同じ箱(docker compose)を
+#   組み立てて、テストを動かす。結果はプルリクエストの画面や Actions タブに出る。
+#
+#     ✓(緑) … テストが全部通った
+#     ✗(赤) … どこかが壊れている。✗ を押すと、どのテストが・なぜ失敗したかが読める
+#
+#   ▼ なぜ要るのか
+#
+#     手元でテストを打ち忘れても、ここで必ず確かめてもらえる。
+#     Dependabot が届けた「部品の更新」も、マージする前にここで確かめられる。
+#
+#   ▼ ★✗ でもマージは止まらない
+#
+#     止めたいときは、リポジトリの Settings → Rules → Rulesets(または Branches)で
+#     「このチェックが通らないとマージできない」を設定する。
+#     短期間の開発では、止めずに「赤なら直す」の約束だけでも十分。
+#
+#   ▼ 要らないとき
+#
+#     このファイルを消すだけ。
+# =============================================================================
+
+name: テスト
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Actions タブの「Run workflow」から手で動かせるようにする。
+  workflow_dispatch:
+
+# 読むだけで足りるので、書き込みの権限は渡さない。
+permissions:
+  contents: read
+
+# 同じブランチに続けて push したら、古いほうの実行は止めて新しいほうだけ動かす。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: コードを取ってくる
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # ★.env(金庫)は GitHub に上げないので、ここでは見本をそのまま使う。
+      #   中身は練習用の値なので、テストにはこれで足りる。
+      - name: 見本の設定(.env.example)を .env にする
+        run: cp .env.example .env
+
+      - name: 箱を組み立てて起動する
+        run: docker compose up -d --build --wait --wait-timeout 300
+
+      - name: 怪しい書き方を調べる(go vet)
+        run: docker compose exec -T web go vet ./...
+
+      - name: テストを動かす
+        run: docker compose exec -T web go test ./...
+
+      - name: (失敗したとき)箱のログを出す
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: 片付ける
+        if: always()
+        run: docker compose down -v

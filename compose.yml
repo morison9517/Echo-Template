@@ -54,6 +54,10 @@ services:
       # docker compose down してもデータが生き残る。
       - db_data:/var/lib/mysql
 
+      # DBを初めて作るときに1回だけ動くスクリプトの置き場所。
+      # テスト用のDBを作る許可を出している(中身は docker/mysql/init/ を参照)。
+      - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
+
     healthcheck:
       # ★これが無いと必ずハマる
       #   MySQLは起動命令から実際に使えるまで10〜30秒かかる。その間に

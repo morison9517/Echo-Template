@@ -127,7 +127,9 @@ Echo-Template/
 │   ├── demo/               動作確認用のデモ(開発モード限定・触らない)
 │   │                       画面(page.html)も1枚完結でここに入っている
 │   ├── router/             受付をまとめて組み立てる(土台)
-│   └── view/               型紙(base.html)を使う仕組み(土台)
+│   ├── view/               型紙(base.html)を使う仕組み(土台)
+│   └── testdb/             テストのときだけ使うDBを用意する係
+│                           ★〇〇_test.go はテスト。各フォルダの中、確かめる相手の隣に置く
 │
 ├── web/                    お客さんの目に入るもの
 │   ├── templates/
@@ -149,11 +151,13 @@ Echo-Template/
 │   ├── app.inc               中身の設定。下の2枚から読み込む1枚
 │   ├── prod.conf             HTTPのまま動かすとき(最初はこちら)
 │   └── prod-https.conf       証明書を取った後
+├── docker/mysql/init/      DBを初めて作るときに1回だけ動く(テスト用DBを作る許可)
 ├── Dockerfile              箱を組み立てるレシピ
 ├── .air.toml               保存したら自動で作り直す設定
 ├── go.mod / go.sum         買い物リストとレシート(全員が同じ部品を使うための記録)
 │
 ├── .github/dependabot.yml  部品の新しい版が出たら知らせてもらう設定
+├── .github/workflows/test.yml  GitHubに上げるたびにテストを自動で動かす設定(CI)
 ├── .vscode/                共通のエディタ設定
 │
 ├── LICENSE                 使ってよい条件(MIT)
@@ -288,6 +292,7 @@ base.html(型紙)                    pages/index.html(中身)
 | ライブラリを追加する | `docker compose exec web go get <ライブラリ>` |
 | 書き方を自動で整える | `docker compose exec web go fmt ./...` |
 | 怪しい書き方を調べる | `docker compose exec web go vet ./...` |
+| テストする(壊していないか確かめる) | `docker compose exec web go test ./...` |
 
 ---
 
@@ -305,6 +310,7 @@ base.html(型紙)                    pages/index.html(中身)
 | **CSS・JSの版の印** | そのまま使える。直したCSSが利用者の画面に必ず届く | `{{ static "css/style.css" }}` と書く(`internal/view/static.go`) |
 | **HTTPS** | HTTPで動く。設定は用意済み | `.env` に `HTTPS_DOMAIN` を1行([docs/DEPLOY.md](docs/DEPLOY.md)) |
 | **部品の更新の知らせ** | GitHubに上げれば月1回届く | `.github/dependabot.yml`(要らなければ消す) |
+| **テストの自動実行(CI)** | GitHubに上げるたびに動き、✓ / ✗ が付く | `.github/workflows/test.yml`(要らなければ消す) |
 
 > エラーページは、存在しないURL(例 `/hogehoge`)を開けば確認できます。
 
@@ -329,6 +335,7 @@ base.html(型紙)                    pages/index.html(中身)
 | 表を作る | 起動時に自動 | 起動時に自動 | 起動時に自動 |
 | 表の形を変える | 列の追加のみ可 | 列の追加のみ可 | **データを保ったまま変更可** |
 | 管理画面 | 無い | 無い | **`/admin/`** |
+| テスト | `go test ./...` | `go test ./...` | `python manage.py test` |
 | アプリのポート | 8080 | 1323 | 8000 |
 | DBのポート | 3308 | 3310 | 3309 |
 | 本番イメージ | 48MB | **32MB** | 913MB |

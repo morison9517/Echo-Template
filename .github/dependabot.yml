@@ -13,6 +13,7 @@
 #
 #     届いた変更を取り込んで docker compose up --build し、画面が出るか確かめる。
 #     ごくまれに、新しい版で書き方が変わって動かなくなることがある。
+#     届いたプルリクエストには、テスト(.github/workflows/test.yml)の結果 ✓ / ✗ も付く。
 #
 #   ▼ ★急ぎの修正(セキュリティ更新)は、この月1回とは別に届く
 #
@@ -54,6 +55,18 @@ updates:
 
   # compose.yml / compose.prod.yml の箱(MySQL・Nginx)
   - package-ecosystem: "docker-compose"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    # ★1つずつ別々に届くと数が多すぎて読まなくなるので、1通にまとめる。
+    #   番号の先頭が変わる大きな更新(動かなくなる可能性が高いもの)だけは別に届く。
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  # .github/workflows/ で借りている部品(actions/checkout など)
+  - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "monthly"

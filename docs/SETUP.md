@@ -132,6 +132,56 @@ docker compose exec web bash
 
 箱の中のターミナルに入ります。出るときは `exit` です。
 
+### テストを動かす(壊していないかを確かめる)
+
+```bash
+docker compose exec web go test ./...
+```
+
+`ok` が並べば合格です。`FAIL` が出たら、その下に「何が・どう違ったか」が日本語で出ます。
+
+**テスト = 「こう動くはず」を書いておき、機械に何度でも確かめてもらう仕組み**です。
+人が画面をぽちぽち確かめる代わりに、ログイン・締め出し・成りすまし対策などを数秒で全部見てくれます。
+**コードを大きく直したあと・GitHubに上げる前**に打つ習慣をつけると、「気づいたら壊れていた」が無くなります。
+
+> 🤖 **GitHub に上げると、同じテストが自動でも動きます(CI)。** 結果はプルリクエストの画面や Actions タブに
+> ✓(全部通った)/ ✗(どこか壊れている)で出ます。✗ を押すと、どのテストが失敗したかが読めます。
+> 設定は `.github/workflows/test.yml` です(要らなければ消すだけ)。
+
+| テストのファイル | 確かめていること |
+| --- | --- |
+| `internal/router/router_test.go` | 登録 → ログイン → ログアウトを通しで。締め出し・成りすまし対策・ログアウト後の古いメモ |
+| `internal/handlers/loginlimit_test.go` | 5回の失敗で締め出す / 途中で成功しても回数は消えない / 同時に送られても5回まで |
+| `internal/middleware/middleware_test.go` | 整理券(CSRF)の確認、ブラウザのメモの設定、ログイン必須のドア |
+| `internal/config/` `internal/models/` | 設定の読み方、パスワードを元に戻せない形で保存しているか |
+
+> ★**テストは開発用のDB(`hack_app`)を使いません。** `hack_app_test_router` のような別のDBを作り、
+> 毎回空にしてから使います。自分で入れたデータが消えることはありません。
+
+#### 「テスト用のDB … を作れません」と出たら
+
+DBを最初に作ったのが、このテストの仕組みより前のときに出ます。**1回だけ**次の2行を打ちます(データは消えません)。
+
+```bash
+docker compose up -d
+docker compose exec db sh docker-entrypoint-initdb.d/01-allow-test-databases.sh
+```
+
+1行目は新しい設定で箱を作り直すため、2行目は「テスト用のDBを作ってよい」という許可を出すためです。
+
+<details>
+<summary>🛠️ 経験者向け:テストの構成と足し方</summary>
+
+- 標準の `go test` だけで書いています(外部のテスト用ライブラリなし)。表の形(table-driven)が基本です。
+- DBを使うテストは `testdb.Open(t, "<名前>")`(`internal/testdb/`)で、`<DB名>_test_<名前>` を用意して全部の表を空にします。
+  **`go test ./...` はパッケージを並行に動かすので、名前はパッケージごとに変えてください。**
+- 箱の外で `go test ./...` を打つとDBに繋がらないため、DBを使うテストは SKIP になります(`-v` で見えます)。
+- `-race` は箱の中では使えません(`CGO_ENABLED=0` のため)。CI も同じ箱で動かすので、手元のGo(CGO が使える環境)で `go test -race ./...` を使ってください。
+- 網羅率は `go test -coverpkg=./internal/... -coverprofile=c.out ./...` → `go tool cover -func=c.out`。
+- テスト用DBの許可は `docker/mysql/init/01-allow-test-databases.sh`(`<DB名>_test%` への GRANT)です。
+
+</details>
+
 ---
 
 ## 3. データベースの操作

@@ -1,0 +1,4 @@
+# ★.sh は必ず LF(改行の形)で取り出す。
+#   Windows の Git は改行を CRLF に変えて取り出すことがあり、そのまま Linux の箱に渡すと
+#   シェルが読めずに失敗する(docker/mysql/init/ の初期化スクリプトが動かなくなる)。
+*.sh text eol=lf

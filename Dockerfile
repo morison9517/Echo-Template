@@ -76,7 +76,7 @@ RUN go build -ldflags="-s -w" -o /out/server ./cmd/server
 #     必要がない。上の dev の箱が1GBを超えるのに対し、こちらは30MB程度で済む。
 #     起動も速く、AWSの費用も抑えられる。
 # -----------------------------------------------------------------------------
-FROM alpine:3.24 AS prod
+FROM alpine:3.25 AS prod
 
 # ca-certificates … 外部サイトへHTTPSで通信するために必要
 # tzdata          … 日本時間を扱うために必要(無いとUTCになる)

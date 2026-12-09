@@ -365,19 +365,40 @@ func TestLogin_LockedOutEvenWithCorrectPassword(t *testing.T) {
 	newBrowser(t, srv).register("alice", "correct-horse")
 
 	attacker := newBrowser(t, srv)
-	for i := 1; i <= 5; i++ {
-		res := attacker.login("alice", "wrong")
-		if i < 5 && res.StatusCode != http.StatusOK {
-			t.Fatalf("%d回目でもう締め出されています: status %d", i, res.StatusCode)
+	login := func(password string) (*http.Response, string) {
+		return attacker.submit("/auth/login", "/auth/login", url.Values{
+			"username": {"alice"}, "password": {password},
+		})
+	}
+
+	// 何回目に、どの知らせが出るか。★残り回数は2回以下になってから出す。
+	steps := []struct {
+		status int
+		want   string
+	}{
+		{http.StatusOK, "ユーザー名またはパスワードが正しくありません。<"},
+		{http.StatusOK, "ユーザー名またはパスワードが正しくありません。<"},
+		{http.StatusOK, "(あと2回失敗すると、しばらくログインできなくなります)"},
+		{http.StatusOK, "(あと1回失敗すると、しばらくログインできなくなります)"},
+		{http.StatusTooManyRequests, "ログインの失敗が続いたため、一時的に制限しました。あと約15分お待ちください。"},
+	}
+	for i, step := range steps {
+		res, html := login("wrong")
+		if res.StatusCode != step.status {
+			t.Fatalf("%d回目: status %d(%dのはず)", i+1, res.StatusCode, step.status)
 		}
-		if i == 5 && res.StatusCode != http.StatusTooManyRequests {
-			t.Fatalf("5回目で締め出しを伝えるはず: status %d", res.StatusCode)
+		if !strings.Contains(html, step.want) {
+			t.Fatalf("%d回目: 「%s」が出ていません", i+1, step.want)
 		}
 	}
 
 	// 同じアクセス元からは、正しいパスワードでも入れない(照合まで進ませない)。
-	if res := attacker.login("alice", "correct-horse"); res.StatusCode != http.StatusTooManyRequests {
+	res, html := login("correct-horse")
+	if res.StatusCode != http.StatusTooManyRequests {
 		t.Fatalf("締め出し中なのに照合まで進みました: status %d", res.StatusCode)
+	}
+	if want := "ログインの失敗が続いたため、一時的に制限しています。あと約15分お待ちください。"; !strings.Contains(html, want) {
+		t.Fatalf("締め出し中の知らせ「%s」が出ていません", want)
 	}
 	if attacker.loggedIn() {
 		t.Fatal("締め出し中なのにログインできてしまいます")

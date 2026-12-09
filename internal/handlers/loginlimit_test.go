@@ -153,3 +153,20 @@ func TestLoginLimit_SweepDropsOldButKeepsLocked(t *testing.T) {
 		t.Error("締め出し中の記録まで消えています")
 	}
 }
+
+// ★切り捨てると残り30秒で「あと約0分」と出て、壊れているように見える。
+func TestMinutesToWait(t *testing.T) {
+	cases := map[time.Duration]int{
+		0:                               1,
+		30 * time.Second:                1,
+		time.Minute:                     1,
+		time.Minute + time.Second:       2,
+		14*time.Minute + 59*time.Second: 15,
+		15 * time.Minute:                15,
+	}
+	for remaining, want := range cases {
+		if got := minutesToWait(remaining); got != want {
+			t.Errorf("minutesToWait(%v) = %d, want %d", remaining, got, want)
+		}
+	}
+}

@@ -38,7 +38,9 @@
 package handlers
 
 import (
+	"fmt"
 	"log"
+	"math"
 	"time"
 
 	"gorm.io/gorm"
@@ -224,4 +226,37 @@ func sweepOldLoginAttempts() {
 		Where("last_failure_at < ?", cutoff).
 		Where("locked_until IS NULL OR locked_until < ?", time.Now()).
 		Delete(&models.LoginAttempt{})
+}
+
+// minutesToWait = 残り時間を「あと約◯分」に直す。
+//
+// ★切り上げること。切り捨てると残り30秒で「あと約0分」と出て、
+//
+//	待っても入れないので壊れているように見える。必ず1分以上を返す。
+func minutesToWait(remaining time.Duration) int {
+	minutes := int(math.Ceil(remaining.Minutes()))
+	if minutes < 1 {
+		return 1
+	}
+	return minutes
+}
+
+// ★締め出しの知らせは、ここに1か所だけ書く。文言を変えるときは、この2つを直すだけでよい。
+
+// lockoutMessage = 締め出し中に来た人へ出す知らせ。
+func lockoutMessage(remaining time.Duration) string {
+	return fmt.Sprintf(
+		"ログインの失敗が続いたため、一時的に制限しています。あと約%d分お待ちください。",
+		minutesToWait(remaining))
+}
+
+// lockedNowMessage = 今の失敗でちょうど締め出しに達した人へ出す知らせ。
+//
+// ★これが無いと、5回目は普通の「違います」だけが出て、次にもう一度押したときに
+//
+//	初めて締め出しを知ることになる。利用者からは「急に入れなくなった」としか見えない。
+func lockedNowMessage(remaining time.Duration) string {
+	return fmt.Sprintf(
+		"ログインの失敗が続いたため、一時的に制限しました。あと約%d分お待ちください。",
+		minutesToWait(remaining))
 }
